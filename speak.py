@@ -79,12 +79,13 @@ def ensure_daemon():
 
 # ── Queue operations ──────────────────────────────────────────────────────────
 
-def enqueue(text: str, wait: bool, voice, rate: int, pitch: int, volume: int) -> str:
+def enqueue(text: str, wait: bool, voice, rate: int, pitch: int, volume: int, label: str = "") -> str:
     os.makedirs(_QUEUE, exist_ok=True)
     task_id = f"{time.time_ns():020d}-{uuid.uuid4().hex[:8]}"
     payload = json.dumps({
         "id": task_id, "text": text, "wait": wait,
         "voice": voice, "rate": rate, "pitch": pitch, "volume": volume,
+        "label": label,
     }, ensure_ascii=False)
     tmp   = os.path.join(_QUEUE, f".{task_id}.tmp")
     final = os.path.join(_QUEUE, f"{task_id}.json")
@@ -200,6 +201,10 @@ def run_daemon():
 
     _log(f"daemon started pid={os.getpid()}")
 
+    os.makedirs(_QUEUE, exist_ok=True)
+    os.makedirs(_PROC,  exist_ok=True)
+    os.makedirs(_DONE,  exist_ok=True)
+
     # Import tts_core from the same directory as speak.py
     if _INSTALL_DIR not in sys.path:
         sys.path.insert(0, _INSTALL_DIR)
@@ -226,7 +231,11 @@ def run_daemon():
                 write_done(task["id"], "error:empty text")
             continue
 
-        _log(f"playing id={task['id']!r} len={len(text)}")
+        label = task.get("label", "").strip()
+        if label:
+            text = f"{label}：{text}"
+
+        _log(f"playing id={task['id']!r} label={label!r} len={len(text)}")
         ok, info = synth_stream_to_ffplay(
             text=text,
             speaker=task.get("voice"),
@@ -257,6 +266,7 @@ def main():
     parser.add_argument("--rate",   type=int, default=0, help="speech rate -50..100")
     parser.add_argument("--pitch",  type=int, default=0, help="pitch -12..12")
     parser.add_argument("--volume", type=int, default=0, help="volume -50..100")
+    parser.add_argument("--label",  default=None,        help="prefix spoken before text, e.g. session name (overrides $SPEAK_LABEL)")
     parser.add_argument("--stop",   action="store_true", help="clear queue and stop playback")
     parser.add_argument("--status", action="store_true", help="show daemon status and queue depth")
     parser.add_argument("--__daemon", action="store_true", help=argparse.SUPPRESS)
@@ -295,7 +305,8 @@ def main():
     load_env()
 
     voice = args.voice or os.environ.get("SPEAK_VOICE")
-    task_id = enqueue(text, args.wait, voice, args.rate, args.pitch, args.volume)
+    label = args.label if args.label is not None else os.environ.get("SPEAK_LABEL", "")
+    task_id = enqueue(text, args.wait, voice, args.rate, args.pitch, args.volume, label)
     ensure_daemon()
 
     if args.wait:
