@@ -60,6 +60,14 @@ speak --wait --pitch -3 "稍低一点"
 # Queue management
 speak --status     # daemon: running  queue: 2
 speak --stop       # clear queue + kill current playback
+
+# Session label — prefix spoken before text
+speak --label "会议记录" "第一条内容"
+SPEAK_LABEL="会议记录" speak "第一条内容"   # same via env var
+
+# History — review recent playback
+speak --history          # show last 20 entries
+speak --history --tail 5 # show last 5 entries
 ```
 
 ### All options
@@ -71,8 +79,11 @@ speak --stop       # clear queue + kill current playback
 | `--rate N` | 0 | speech rate, -50 (slow) to 100 (fast) |
 | `--pitch N` | 0 | pitch, -12 to +12 |
 | `--volume N` | 0 | loudness, -50 to +100 |
+| `--label TEXT` | `$SPEAK_LABEL` | prefix spoken before text, useful for session identification |
 | `--stop` | — | clear queue + stop current playback |
 | `--status` | — | print daemon status and queue depth |
+| `--history` | — | show recent playback history (from `~/.speak-tts/logs/history.jsonl`) |
+| `--tail N` | 20 | number of history entries to show (used with `--history`) |
 
 ## Configuration
 
