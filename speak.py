@@ -39,6 +39,7 @@ _DONE    = os.path.join(_SPOOL, "done")
 _PROC    = os.path.join(_SPOOL, "processing")
 _PID     = os.path.join(_SPOOL, "daemon.pid")
 _LOG     = os.path.join(_STATE_DIR, "logs/speakd.log")
+_HISTORY = os.path.join(_STATE_DIR, "logs/history.jsonl")
 _THIS    = os.path.abspath(__file__)
 
 _IDLE_TIMEOUT = int(os.getenv("SPEAK_IDLE_TIMEOUT", "300"))  # seconds
@@ -169,6 +170,22 @@ def wait_done(task_id: str, timeout: float = 120.0) -> str:
 
 # ── Daemon main loop ──────────────────────────────────────────────────────────
 
+def _write_history(task_id: str, label: str, text: str, ok: bool, info: str):
+    entry = json.dumps({
+        "ts":    time.strftime("%Y-%m-%d %H:%M:%S"),
+        "label": label,
+        "text":  text,
+        "ok":    ok,
+        "info":  info,
+    }, ensure_ascii=False)
+    try:
+        os.makedirs(os.path.dirname(_HISTORY), exist_ok=True)
+        with open(_HISTORY, "a") as f:
+            f.write(entry + "\n")
+    except Exception:
+        pass
+
+
 def _log(msg: str):
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     try:
@@ -244,6 +261,7 @@ def run_daemon():
             loudness_rate=task.get("volume", 0),
         )
         _log(f"done id={task['id']!r} ok={ok} {info}")
+        _write_history(task["id"], label, task.get("text", ""), ok, info)
         if task.get("wait"):
             write_done(task["id"], "ok" if ok else f"error:{info}")
 
@@ -267,8 +285,10 @@ def main():
     parser.add_argument("--pitch",  type=int, default=0, help="pitch -12..12")
     parser.add_argument("--volume", type=int, default=0, help="volume -50..100")
     parser.add_argument("--label",  default=None,        help="prefix spoken before text, e.g. session name (overrides $SPEAK_LABEL)")
-    parser.add_argument("--stop",   action="store_true", help="clear queue and stop playback")
-    parser.add_argument("--status", action="store_true", help="show daemon status and queue depth")
+    parser.add_argument("--stop",    action="store_true", help="clear queue and stop playback")
+    parser.add_argument("--status",  action="store_true", help="show daemon status and queue depth")
+    parser.add_argument("--history", action="store_true", help="show recent playback history")
+    parser.add_argument("--tail",    type=int, default=20, help="number of history entries to show (default 20)")
     parser.add_argument("--__daemon", action="store_true", help=argparse.SUPPRESS)
 
     args = parser.parse_args()
@@ -286,6 +306,22 @@ def main():
 
     if args.status:
         print(f"daemon: {'running' if daemon_alive() else 'stopped'}  queue: {queue_depth()}")
+        return
+
+    if args.history:
+        if not os.path.exists(_HISTORY):
+            print("(no history yet)")
+            return
+        with open(_HISTORY) as f:
+            lines = f.readlines()
+        for line in lines[-args.tail:]:
+            try:
+                e = json.loads(line)
+                prefix = f"[{e['label']}] " if e.get("label") else ""
+                status = "✓" if e.get("ok") else "✗"
+                print(f"{e['ts']}  {status}  {prefix}{e['text']}")
+            except Exception:
+                pass
         return
 
     text = args.text
