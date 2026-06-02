@@ -20,13 +20,13 @@ description: 朗读文本 — 调用全局 `speak` 命令，自动排队不重�
 
 ```bash
 # 朗读（非阻塞，立即返回任务 ID）
-speak "要朗读的内容"
+speak --session "$CLAUDE_SESSION_ID" "要朗读的内容"
 
 # 阻塞直到播完
-speak --wait "要朗读的内容"
+speak --wait --session "$CLAUDE_SESSION_ID" "要朗读的内容"
 
 # 管道输入
-echo "要朗读的内容" | speak
+echo "要朗读的内容" | speak --session "$CLAUDE_SESSION_ID"
 
 # 状态 / 停止
 speak --status
@@ -47,6 +47,8 @@ speak --stop
 | `--rate N` | 语速 -50..100 |
 | `--pitch N` | 音调 -12..12 |
 | `--volume N` | 音量 -50..100 |
+| `--session ID` | 调用方 session ID，记入 history（自动读 `$CLAUDE_SESSION_ID`） |
+| `--label TEXT` | 朗读前口播的前缀（自动读 `$SPEAK_LABEL`） |
 
 ## 安装
 

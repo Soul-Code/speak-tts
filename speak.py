@@ -80,13 +80,13 @@ def ensure_daemon():
 
 # ── Queue operations ──────────────────────────────────────────────────────────
 
-def enqueue(text: str, wait: bool, voice, rate: int, pitch: int, volume: int, label: str = "") -> str:
+def enqueue(text: str, wait: bool, voice, rate: int, pitch: int, volume: int, label: str = "", session_id: str = "") -> str:
     os.makedirs(_QUEUE, exist_ok=True)
     task_id = f"{time.time_ns():020d}-{uuid.uuid4().hex[:8]}"
     payload = json.dumps({
         "id": task_id, "text": text, "wait": wait,
         "voice": voice, "rate": rate, "pitch": pitch, "volume": volume,
-        "label": label,
+        "label": label, "session_id": session_id,
     }, ensure_ascii=False)
     tmp   = os.path.join(_QUEUE, f".{task_id}.tmp")
     final = os.path.join(_QUEUE, f"{task_id}.json")
@@ -170,13 +170,14 @@ def wait_done(task_id: str, timeout: float = 120.0) -> str:
 
 # ── Daemon main loop ──────────────────────────────────────────────────────────
 
-def _write_history(task_id: str, label: str, text: str, ok: bool, info: str):
+def _write_history(task_id: str, label: str, text: str, ok: bool, info: str, session_id: str = ""):
     entry = json.dumps({
-        "ts":    time.strftime("%Y-%m-%d %H:%M:%S"),
-        "label": label,
-        "text":  text,
-        "ok":    ok,
-        "info":  info,
+        "ts":         time.strftime("%Y-%m-%d %H:%M:%S"),
+        "session_id": session_id,
+        "label":      label,
+        "text":       text,
+        "ok":         ok,
+        "info":       info,
     }, ensure_ascii=False)
     try:
         os.makedirs(os.path.dirname(_HISTORY), exist_ok=True)
@@ -291,11 +292,12 @@ def run_daemon():
                 write_done(task["id"], "error:empty text")
             continue
 
-        label = task.get("label", "").strip()
+        label      = task.get("label", "").strip()
+        session_id = task.get("session_id", "").strip()
         if label:
             text = f"{label}：{text}"
 
-        _log(f"playing id={task['id']!r} label={label!r} len={len(text)}")
+        _log(f"playing id={task['id']!r} label={label!r} session={session_id!r} len={len(text)}")
         was_playing = _media_pause()
         ok, info = synth_stream_to_ffplay(
             text=text,
@@ -307,7 +309,7 @@ def run_daemon():
         if was_playing:
             _media_resume()
         _log(f"done id={task['id']!r} ok={ok} {info}")
-        _write_history(task["id"], label, task.get("text", ""), ok, info)
+        _write_history(task["id"], label, task.get("text", ""), ok, info, session_id)
         if task.get("wait"):
             write_done(task["id"], "ok" if ok else f"error:{info}")
 
@@ -330,7 +332,8 @@ def main():
     parser.add_argument("--rate",   type=int, default=0, help="speech rate -50..100")
     parser.add_argument("--pitch",  type=int, default=0, help="pitch -12..12")
     parser.add_argument("--volume", type=int, default=0, help="volume -50..100")
-    parser.add_argument("--label",  default=None,        help="prefix spoken before text, e.g. session name (overrides $SPEAK_LABEL)")
+    parser.add_argument("--label",   default=None, help="prefix spoken before text, e.g. session name (overrides $SPEAK_LABEL)")
+    parser.add_argument("--session", default=None, help="caller session ID recorded in history (overrides $CLAUDE_SESSION_ID)")
     parser.add_argument("--stop",    action="store_true", help="clear queue and stop playback")
     parser.add_argument("--status",  action="store_true", help="show daemon status and queue depth")
     parser.add_argument("--history", action="store_true", help="show recent playback history")
@@ -363,9 +366,10 @@ def main():
         for line in lines[-args.tail:]:
             try:
                 e = json.loads(line)
-                prefix = f"[{e['label']}] " if e.get("label") else ""
-                status = "✓" if e.get("ok") else "✗"
-                print(f"{e['ts']}  {status}  {prefix}{e['text']}")
+                prefix  = f"[{e['label']}] " if e.get("label") else ""
+                session = f"({e['session_id']}) " if e.get("session_id") else ""
+                status  = "✓" if e.get("ok") else "✗"
+                print(f"{e['ts']}  {status}  {session}{prefix}{e['text']}")
             except Exception:
                 pass
         return
@@ -386,9 +390,10 @@ def main():
     from tts_core import load_env
     load_env()
 
-    voice = args.voice or os.environ.get("SPEAK_VOICE")
-    label = args.label if args.label is not None else os.environ.get("SPEAK_LABEL", "")
-    task_id = enqueue(text, args.wait, voice, args.rate, args.pitch, args.volume, label)
+    voice      = args.voice or os.environ.get("SPEAK_VOICE")
+    label      = args.label   if args.label   is not None else os.environ.get("SPEAK_LABEL", "")
+    session_id = args.session if args.session is not None else os.environ.get("CLAUDE_SESSION_ID", "")
+    task_id    = enqueue(text, args.wait, voice, args.rate, args.pitch, args.volume, label, session_id)
     ensure_daemon()
 
     if args.wait:
