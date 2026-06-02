@@ -5,6 +5,7 @@ A system-level TTS CLI for macOS/Linux using [Volcengine Doubao Speech](https://
 - **Streaming playback** — first audio chunk in ~0.5s, no waiting for full synthesis
 - **Serial queue** — multiple callers enqueue; daemon plays them one at a time, no overlapping audio
 - **Auto start/stop** — daemon launches on demand, exits after 5 minutes idle
+- **Media ducking** — pauses system media (Spotify, Apple Music, browser video…) while speaking, resumes after
 - **Zero-friction API** — any shell or agent calls `speak "text"` with no setup per call
 - **Claude Code skill** — drop `SKILL.md` into `~/.claude/skills/speak-tts/` to let Claude use it
 
@@ -16,6 +17,7 @@ A system-level TTS CLI for macOS/Linux using [Volcengine Doubao Speech](https://
 | [httpx](https://www.python-httpx.org/) | `pip install httpx` |
 | ffplay (ffmpeg) | `brew install ffmpeg` / `sudo apt install ffmpeg` |
 | Volcengine API key | [console.volcengine.com/speech](https://console.volcengine.com/speech/new/setting/apikeys) |
+| [nowplaying-cli](https://github.com/kirtan-shah/nowplaying-cli) *(optional)* | `brew install nowplaying-cli` — enables media ducking |
 
 ## Install
 
@@ -97,7 +99,14 @@ SPEAK_VOICE=zh_female_vv_uranus_bigtts
 SPEAK_IDLE_TIMEOUT=300        # seconds before daemon auto-exits
 SPEAK_STATE_DIR=~/.speak-tts  # where queue/logs/pid live
 SPEAK_FFPLAY=/opt/homebrew/bin/ffplay
+SPEAK_DUCK=0                  # set to 0 to disable media ducking (default: 1/enabled)
 ```
+
+### Media ducking
+
+When `nowplaying-cli` is installed, the daemon automatically pauses whatever is playing in Now Playing–compatible apps (Spotify, Apple Music, podcasts, browser video…) before each utterance and resumes it after. Works with any app that implements the macOS Now Playing protocol.
+
+To disable: `SPEAK_DUCK=0 speak "text"` or add `SPEAK_DUCK=0` to `.env`.
 
 ## Claude Code integration
 

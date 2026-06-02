@@ -203,6 +203,49 @@ def _try_exit() -> bool:
     return queue_depth() == 0
 
 
+# ── Media ducking (pause/resume system media around TTS) ─────────────────────
+
+_NOWPLAYING = "nowplaying-cli"
+_DUCK_ENABLED = os.getenv("SPEAK_DUCK", "1") not in ("0", "false", "off")
+
+
+def _media_pause() -> bool:
+    """Pause Now Playing media. Returns True if something was playing."""
+    if not _DUCK_ENABLED:
+        _log("duck: disabled")
+        return False
+    try:
+        import shutil
+        cli = shutil.which(_NOWPLAYING)
+        if not cli:
+            _log("duck: nowplaying-cli not found in PATH")
+            return False
+        r = subprocess.run(
+            [cli, "get", "playbackRate"],
+            capture_output=True, text=True, timeout=2,
+        )
+        rate = r.stdout.strip()
+        _log(f"duck: playbackRate={rate!r}")
+        if rate == "1":
+            subprocess.run([cli, "pause"], capture_output=True, timeout=2)
+            _log("duck: paused")
+            return True
+    except Exception as e:
+        _log(f"duck: error {e}")
+    return False
+
+
+def _media_resume():
+    """Resume Now Playing media."""
+    try:
+        import shutil
+        cli = shutil.which(_NOWPLAYING) or _NOWPLAYING
+        subprocess.run([cli, "play"], capture_output=True, timeout=2)
+        _log("duck: resumed")
+    except Exception as e:
+        _log(f"duck: resume error {e}")
+
+
 def run_daemon():
     # Grab exclusive lock — second daemon exits immediately.
     lock_f = _open_pid_file()
@@ -253,6 +296,7 @@ def run_daemon():
             text = f"{label}：{text}"
 
         _log(f"playing id={task['id']!r} label={label!r} len={len(text)}")
+        was_playing = _media_pause()
         ok, info = synth_stream_to_ffplay(
             text=text,
             speaker=task.get("voice"),
@@ -260,6 +304,8 @@ def run_daemon():
             pitch_rate=task.get("pitch", 0),
             loudness_rate=task.get("volume", 0),
         )
+        if was_playing:
+            _media_resume()
         _log(f"done id={task['id']!r} ok={ok} {info}")
         _write_history(task["id"], label, task.get("text", ""), ok, info)
         if task.get("wait"):
@@ -300,7 +346,7 @@ def main():
     if args.stop:
         clear_queue()
         subprocess.run(["pkill", "-f", "ffplay.*pipe:0"],       capture_output=True)
-        subprocess.run(["pkill", "-f", "speak.py.*--__daemon"], capture_output=True)
+        subprocess.run(["pkill", "-f", r"speak(\.py)?.*--__daemon"], capture_output=True)
         print("stopped")
         return
 
